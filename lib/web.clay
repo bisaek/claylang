@@ -1,0 +1,69 @@
+// web — Clay's HTTP server library.
+// The router, request parsing, and HTML rendering (router.register, serve,
+// html.node, html.text) are implemented in the runtime; this file defines
+// the macros that ship with the library.
+
+// get! / post! — declaration macros that register a route.
+//
+// The head is a URL path, a distinct param kind (`path`): segments starting
+// with / are literal, {name: type} segments are captured, parsed to the
+// declared type, and bound inside the handler block. That obeys the
+// declaration-macro rule — the macro only introduces names the caller wrote
+// in the invocation head.
+//
+//   get! /hello {
+//     return jsx! <h1>hello world</h1>
+//   }
+//
+//   get! /property/{property_id: int} (query: { bbr: bool }) {
+//     ...
+//   }
+//
+// The optional group after the path declares wire params by location:
+//   query: {...}   — query string, parsed and type-checked
+//   body:  {...}   — request body (JSON), only valid on post!/put!/patch!
+// Each group becomes a record bound under its own name in the handler, so
+// every value in scope says where it traveled on the wire.
+
+macro get! (route: path, params: groups?) (handler: block) {
+  emit router.register("GET", {route}, fn (req) {
+    for p in route.captures {
+      let {p.name} = req.path_param({p.name}, as: {p.type})
+    }
+    for g in params {
+      let {g.name} = req.parse({g.location}, shape: {g.shape})
+    }
+    {handler}
+  })
+}
+
+macro post! (route: path, params: groups?) (handler: block) {
+  emit router.register("POST", {route}, fn (req) {
+    for p in route.captures {
+      let {p.name} = req.path_param({p.name}, as: {p.type})
+    }
+    for g in params {
+      let {g.name} = req.parse({g.location}, shape: {g.shape})
+    }
+    {handler}
+  })
+}
+
+// jsx! — expression macro over an XML fragment (`xml` param kind: balanced
+// tags delimit the expression, so no wrapping braces are needed).
+// Consistent with where! and model!: bare content is the DSL (markup);
+// braces splice expressions from the caller's scope. Spliced values are
+// HTML-escaped; child nodes are inserted as nodes.
+//
+//   jsx! <h1>hello {name}</h1>
+macro jsx! (fragment: xml) {
+  match fragment {
+    <{tag} {attrs...}>{children...}</> => emit html.node(
+      {tag},
+      for a in attrs { { {a.name}: {a.value} } },
+      for c in children { jsx!({c}) }
+    ),
+    {expr} => emit html.escape({expr}),
+    text   => emit html.text({text}),
+  }
+}

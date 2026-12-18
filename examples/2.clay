@@ -1,0 +1,27 @@
+use torch
+use torch/nn, optim, model, train, no_grad
+
+model! classifier(4) {
+  linear 16
+  relu
+  linear 3
+}
+
+let optimizer = optim.Adam(classifier.parameters(), lr: 0.001)
+let loss_fn = nn.CrossEntropyLoss()
+
+fn fit(inputs: float[][], labels: int[]) {
+  let x = torch.tensor(inputs)
+  let y = torch.tensor(labels)
+
+  train!(optimizer, epochs: 100) {
+    loss_fn(classifier(x), y)
+  }
+}
+
+fn predict(features: float[]) -> int {
+  no_grad! {
+    let logits = classifier(torch.tensor([features]))
+    return torch.argmax(logits).item()
+  }
+}

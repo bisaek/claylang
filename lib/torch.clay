@@ -1,0 +1,67 @@
+// torch — Clay's tensor and neural-network library.
+// Native tensor ops (tensor, argmax, nn.*, optim.*) are implemented in the
+// runtime; this file defines the macros that ship with the library.
+
+// model! — declarative layer DSL.
+// Inside the block, bare identifiers are layer names (like columns in where!);
+// braces splice values from the caller's scope.
+//
+// Each linear states only its output width; the macro threads the previous
+// width through at expansion time, so every dimension is written exactly once.
+// The network's input width is the macro argument — the one width that can't
+// be inferred.
+//
+// Like fn and get!, model! is a declaration — it binds the name itself,
+// no `let` at the call site. The model is callable: classifier(x).
+//
+//   model! classifier(4) {
+//     linear 16
+//     relu
+//     linear 3
+//   }
+//
+// expands to let classifier = nn.Sequential(nn.Linear(4, 16), nn.ReLU(), nn.Linear(16, 3))
+macro model! (name: ident, input: expr) (layers: block) {
+  let width = input
+  emit let {name} = nn.Sequential(
+    for layer in layers {
+      match layer {
+        linear {o} => {
+          emit nn.Linear({width}, {o})
+          width = o
+        },
+        relu        => emit nn.ReLU(),
+        softmax     => emit nn.Softmax(),
+        dropout {p} => emit nn.Dropout({p}),
+      }
+    }
+  )
+}
+
+// train! — wraps the gradient boilerplate around a loss expression.
+// The block must evaluate to the loss; zero_grad/backward/step are emitted
+// around it. `epoch` is bound inside the block.
+//
+//   train!(optimizer, epochs: 100) {
+//     loss_fn(model(x), y)
+//   }
+macro train! (opt: expr, epochs: expr) (body: block) {
+  emit {
+    for epoch in 0..{epochs} {
+      {opt}.zero_grad()
+      let loss = {body}
+      loss.backward()
+      {opt}.step()
+    }
+  }
+}
+
+// no_grad! — runs the block with gradient tracking disabled, restoring the
+// previous mode even on early return.
+macro no_grad! (body: block) {
+  emit {
+    let prev = torch.set_grad_enabled(false)
+    defer torch.set_grad_enabled(prev)
+    {body}
+  }
+}

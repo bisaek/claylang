@@ -1,0 +1,29 @@
+use web/get, post, jsx 
+use @models/Property
+
+get! /hello {
+  return jsx! <h1>hello world</h1>
+}
+
+post! /hello (name: string) {
+  return jsx! <h1>hello {name}</h1>
+}
+
+post! /property/{property_id: int} (get: {
+  buildings: bool,
+  bbr: bool
+}) {
+  output: {
+    buildings: int[]?,
+    bbr: string?
+  }
+
+  if get.buildings {
+    output.buildings = Property.where!(id == {property_id}).buildings
+  }
+  if get.bbr {
+    output.bbr = Property.where!(id == {property_id}).bbr
+  }
+
+  return output
+}
